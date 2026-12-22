@@ -26,6 +26,7 @@ import type {
   TableInfo,
   NewsItem,
   VoucherItem,
+  LoyaltyLookup,
 } from '@/types';
 
 // Mọi lời gọi đi qua proxy Next.js (/api/pos/...) — proxy tự thêm secret +
@@ -257,6 +258,22 @@ export const api = {
     closeTime?: string;
     override?: 'open' | 'closed' | 'auto';
   }) => request<StoreHours>('/store/hours', { method: 'PUT', body }),
+
+  // --- Tích điểm (liên thông App) ---
+  lookupLoyalty: (phone: string, amount: number) =>
+    request<LoyaltyLookup>(
+      `/loyalty/lookup?phone=${encodeURIComponent(phone)}&amount=${Math.round(amount)}`,
+    ),
+  promoPreview: (items: Array<{ productId: number; quantity: number }>, subtotal: number) =>
+    request<{ promo: { code: string; label: string; discount: number; cups: number } | null }>(
+      '/loyalty/promo-preview',
+      { method: 'POST', body: { items, subtotal } },
+    ),
+  setSessionCustomer: (sessionId: number, phone: string | null, usePoints: number) =>
+    request<OrderSession>(`/loyalty/sessions/${sessionId}`, {
+      method: 'POST',
+      body: { phone: phone ?? '', usePoints },
+    }),
 
   // --- Thanh toán ---
   payCash: (sessionId: number) =>
@@ -510,7 +527,7 @@ export const api = {
   // --- Quản trị Trái cây (proxy sang App backend) ---
   listFruits: async (): Promise<FruitProduct[]> => {
     const r = await request<any>(
-      `/fruits?category=${encodeURIComponent('Trái cây chấm muối')}&limit=1000`,
+      `/fruits?category=${encodeURIComponent('Trái cây gọt sẵn')}&limit=1000`,
     );
     const items =
       (r && r.items) ?? (r && r.data && r.data.items) ?? (Array.isArray(r) ? r : []);

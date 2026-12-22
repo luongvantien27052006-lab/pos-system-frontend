@@ -45,6 +45,7 @@ const ADMIN_PREFIXES = [
   'print',
   'refunds',
   'tables/admin',
+  'loyalty', // tra điểm theo SĐT: chỉ nhân viên
 ];
 
 function isAdminPath(path: string): boolean {

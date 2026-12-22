@@ -75,8 +75,39 @@ export interface OrderSession {
   status: OrderStatus;
   paymentMethod: PaymentMethod | null;
   lines: OrderLine[];
+  /** Tổng tiền hàng (chưa trừ điểm). */
+  subtotal?: number;
+  /** Số khách phải trả (đã trừ phần giảm bằng điểm). */
   total: number;
+  loyalty?: SessionLoyalty;
   createdAt: string;
+}
+
+/** Khách tích điểm gắn với đơn. */
+export interface SessionLoyalty {
+  customerPhone: string | null;
+  customerPhoneMasked: string | null;
+  customerRegistered: boolean;
+  customerName: string | null;
+  pointsUsed: number;
+  pointsDiscount: number;
+  pointsEarned: number | null;
+  pointsBalance: number | null;
+  promoLabel?: string | null;
+  promoDiscount?: number;
+}
+
+/** Kết quả tra SĐT tích điểm (GET /loyalty/lookup). */
+export interface LoyaltyLookup {
+  phone: string;
+  phoneDisplay: string;
+  registered: boolean;
+  name: string | null;
+  balance: number;
+  pointValue: number;
+  pointsRate: number;
+  maxRedeemPercent: number;
+  maxUsable: number;
 }
 
 /** Input thêm món (gửi lên POST /orders/:id/items) */

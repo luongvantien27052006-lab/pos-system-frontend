@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import { Banknote, CheckCircle2, QrCode, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Banknote, CheckCircle2, Gift, QrCode, Search, Star, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useSocketEvent } from '@/lib/socket';
 import { type CartItem, cartTotal, toAddItems } from '@/lib/cart';
-import { type OrderPaidEvent, type QrInfo, SOCKET_EVENTS } from '@/types';
+import { type LoyaltyLookup, type OrderPaidEvent, type QrInfo, SOCKET_EVENTS } from '@/types';
 import { formatNumber, formatVnd } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { QuantityStepper } from '@/components/ui/quantity-stepper';
@@ -28,8 +28,51 @@ export function OrderPanel({
   onSetQty: (key: string, qty: number) => void;
   onClear: () => void;
 }) {
-  const total = cartTotal(cart);
+  const subtotal = cartTotal(cart);
   const [phase, setPhase] = useState<Phase>('entry');
+  // --- Khách tích điểm (liên thông App) ---
+  const [phone, setPhone] = useState('');
+  const [member, setMember] = useState<LoyaltyLookup | null>(null);
+  const [usePts, setUsePts] = useState(0);
+  const [lookingUp, setLookingUp] = useState(false);
+  // Khuyến mại (Mua 1 tặng 1 / Cốc thứ 2 9K): chỉ khách là thành viên App.
+  const [promo, setPromo] = useState<{ label: string; discount: number; cups: number } | null>(null);
+  const cartSig = cart.map((c) => `${c.product.id}x${c.quantity}`).join(',');
+  useEffect(() => {
+    if (!member?.registered || !cart.length) {
+      setPromo(null);
+      return;
+    }
+    let alive = true;
+    const t = setTimeout(() => {
+      const qty = new Map<number, number>();
+      for (const c of cart) qty.set(c.product.id, (qty.get(c.product.id) ?? 0) + c.quantity);
+      api
+        .promoPreview(
+          [...qty].map(([productId, quantity]) => ({ productId, quantity })),
+          subtotal,
+        )
+        .then((r) => alive && setPromo(r.promo))
+        .catch(() => alive && setPromo(null));
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member?.registered, cartSig, subtotal]);
+  const promoDiscount = promo?.discount ?? 0;
+  const afterPromo = Math.max(0, subtotal - promoDiscount);
+  const maxUsable = member
+    ? Math.min(
+        member.balance,
+        Math.floor((afterPromo * member.maxRedeemPercent) / member.pointValue),
+      )
+    : 0;
+  const pts = Math.min(usePts, maxUsable);
+  const discount = member ? pts * member.pointValue : 0;
+  const total = Math.max(0, afterPromo - discount);
+  const earnPreview = member ? Math.floor(total / member.pointsRate) : 0;
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [given, setGiven] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,8 +85,33 @@ export function OrderPanel({
     setGiven('');
     setQr(null);
     setError(null);
+    setPhone('');
+    setMember(null);
+    setUsePts(0);
     onClear();
   }, [onClear]);
+
+  const lookup = async () => {
+    if (!phone.trim()) return;
+    setLookingUp(true);
+    setError(null);
+    try {
+      const m = await api.lookupLoyalty(phone, subtotal);
+      setMember(m);
+      setUsePts(0);
+    } catch (e) {
+      setMember(null);
+      setError(errMsg(e));
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
+  const clearMember = () => {
+    setMember(null);
+    setPhone('');
+    setUsePts(0);
+  };
 
   // Tiền về (xác nhận tiền mặt hoặc webhook CK) cho đơn này -> reset panel
   const onPaid = useCallback(
@@ -57,6 +125,8 @@ export function OrderPanel({
   const createAndAddItems = async (): Promise<number> => {
     const s = await api.createCounterSession();
     await api.addItems(s.id, toAddItems(cart));
+    // Gắn SĐT khách để tích/tiêu điểm (trừ điểm khi thanh toán xong).
+    if (member) await api.setSessionCustomer(s.id, member.phone, pts);
     setSessionId(s.id);
     return s.id;
   };
@@ -160,6 +230,113 @@ export function OrderPanel({
 
       {/* Tổng + tính tiền thối + hành động */}
       <div className="space-y-3 border-t p-4">
+        {/* Khách tích điểm */}
+        <div className="rounded-xl border bg-card p-3">
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <Star className="h-4 w-4 text-accent" /> Khách tích điểm
+          </div>
+          {!member ? (
+            <div className="flex gap-2">
+              <input
+                inputMode="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && lookup()}
+                placeholder="SĐT khách (không bắt buộc)"
+                disabled={phase !== 'entry'}
+                className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:border-accent"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!phone.trim() || lookingUp || phase !== 'entry'}
+                onClick={lookup}
+              >
+                <Search className="h-4 w-4" /> Tra
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold tabular">{member.phoneDisplay}</div>
+                  <div className={member.registered ? 'text-success' : 'text-muted-foreground'}>
+                    {member.registered
+                      ? `Thành viên App${member.name ? ` · ${member.name}` : ''}`
+                      : 'Chưa có App · điểm lưu tại quầy'}
+                  </div>
+                </div>
+                {phase === 'entry' && (
+                  <button
+                    type="button"
+                    onClick={clearMember}
+                    aria-label="Bỏ khách"
+                    className="rounded-md p-1 text-muted-foreground hover:bg-muted"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Điểm hiện có</span>
+                <span className="font-bold tabular">
+                  {formatNumber(member.balance)} điểm
+                </span>
+              </div>
+              {maxUsable > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Dùng điểm</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      inputMode="numeric"
+                      value={pts ? String(pts) : ''}
+                      onChange={(e) =>
+                        setUsePts(Number(e.target.value.replace(/\D/g, '')) || 0)
+                      }
+                      placeholder="0"
+                      disabled={phase !== 'entry'}
+                      className="w-16 rounded-lg border bg-background px-2 py-1 text-right font-semibold tabular outline-none focus:border-accent"
+                    />
+                    <button
+                      type="button"
+                      disabled={phase !== 'entry'}
+                      onClick={() => setUsePts(pts === maxUsable ? 0 : maxUsable)}
+                      className="rounded-lg border px-2 py-1 text-xs font-medium hover:bg-muted"
+                    >
+                      {pts === maxUsable ? 'Bỏ' : `Tối đa ${maxUsable}`}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="text-xs text-muted-foreground">
+                Đơn này được cộng +{earnPreview} điểm · 1 điểm = {formatVnd(member.pointValue)}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {(discount > 0 || promoDiscount > 0) && (
+          <div className="space-y-1 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Tiền hàng</span>
+              <span className="tabular">{formatVnd(subtotal)}</span>
+            </div>
+            {promo && promoDiscount > 0 && (
+              <div className="flex justify-between font-medium text-accent">
+                <span className="flex items-center gap-1">
+                  <Gift className="h-4 w-4" /> {promo.label} ({promo.cups} ly)
+                </span>
+                <span className="tabular">-{formatVnd(promoDiscount)}</span>
+              </div>
+            )}
+            {discount > 0 && (
+              <div className="flex justify-between text-success">
+                <span>Dùng {pts} điểm</span>
+                <span className="tabular">-{formatVnd(discount)}</span>
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="text-base font-semibold">Tổng cộng</span>
           <span className="text-2xl font-extrabold tabular text-accent">

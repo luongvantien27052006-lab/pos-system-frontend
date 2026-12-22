@@ -83,8 +83,15 @@ export function MenuPanel({
             tạm hết
           </span>
         )}
-        <span className="text-base font-bold leading-tight">
-          {p.shortName || p.name}
+        <span className="flex flex-col gap-1">
+          <span className="line-clamp-3 text-base font-bold leading-tight">
+            {p.name}
+          </span>
+          {p.shortName && (
+            <span className="text-xs font-medium text-muted-foreground">
+              {p.shortName}
+            </span>
+          )}
         </span>
         <span className="tabular font-semibold text-accent">
           {formatVnd(p.price)}

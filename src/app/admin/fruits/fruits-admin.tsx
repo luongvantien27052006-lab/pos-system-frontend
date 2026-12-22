@@ -1,7 +1,7 @@
 // ==================================================================
 //  POS FRONTEND (Next.js)
 //  src/app/admin/fruits/fruits-admin.tsx
-//  Quan ly mon "Trái cây chấm muối" — THEM/SUA/XOA.
+//  Quan ly mon "Trái cây gọt sẵn" — THEM/SUA/XOA.
 //  Goi qua backend POS (/api/fruits) -> backend POS proxy sang App
 //  (x-internal-secret), GIONG HET news/voucher. Dung chung phien
 //  dang nhap POS, KHONG can passcode rieng.
@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Toast, type ToastState } from '@/components/ui/toast';
 
-const FRUIT_CATEGORY = 'Trái cây chấm muối';
+const FRUIT_CATEGORY = 'Trái cây gọt sẵn';
 const SIZE_GROUP = 'Kích cỡ';
 
 const inputCls =

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Coffee, ImagePlus, Loader2, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Coffee, ImagePlus, Loader2, Pencil, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { resolveImageUrl } from '@/lib/image';
 import { formatVnd } from '@/lib/format';
@@ -16,6 +16,15 @@ import { CategoriesAdmin } from '../categories/categories-admin';
 
 const inputClass =
   'w-full rounded-xl border bg-background px-3 py-2 outline-none transition focus:border-accent';
+
+/** Bỏ dấu + chữ thường để tìm không cần dấu. */
+function fold(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+}
 
 export function ProductsAdmin() {
   const [tab, setTab] = useState<'pos' | 'fruit' | 'topping' | 'category'>(
@@ -33,6 +42,10 @@ export function ProductsAdmin() {
 
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
+  // Tìm + lọc danh sách món
+  const [query, setQuery] = useState('');
+  const [filterCat, setFilterCat] = useState<'all' | number>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'hidden'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Tải danh mục + danh sách món
@@ -178,6 +191,40 @@ export function ProductsAdmin() {
         p.id !== editing?.id &&
         p.name.trim().toLowerCase() === name.trim().toLowerCase(),
     );
+
+  // Danh mục để lọc: lấy theo món thực có (kể cả danh mục đang ẩn), xếp theo
+  // thứ tự danh mục của menu.
+  const catChips = useMemo(() => {
+    const order = new Map(categories.map((c, i) => [c.id, i]));
+    const m = new Map<number, { id: number; name: string; count: number }>();
+    for (const p of products) {
+      const cur = m.get(p.categoryId);
+      if (cur) cur.count++;
+      else
+        m.set(p.categoryId, {
+          id: p.categoryId,
+          name:
+            p.categoryName ??
+            categories.find((c) => c.id === p.categoryId)?.name ??
+            `Danh mục #${p.categoryId}`,
+          count: 1,
+        });
+    }
+    return [...m.values()].sort(
+      (a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999),
+    );
+  }, [products, categories]);
+
+  const shown = useMemo(() => {
+    const q = fold(query.trim());
+    return products.filter((p) => {
+      if (filterCat !== 'all' && p.categoryId !== filterCat) return false;
+      if (filterStatus === 'active' && !p.isActive) return false;
+      if (filterStatus === 'hidden' && p.isActive) return false;
+      if (!q) return true;
+      return fold(p.name).includes(q) || (p.shortName ? fold(p.shortName).includes(q) : false);
+    });
+  }, [products, query, filterCat, filterStatus]);
 
   return (
     <main className="mx-auto min-h-dvh max-w-5xl px-5 py-8">
@@ -364,9 +411,81 @@ export function ProductsAdmin() {
 
         {/* Danh sách món */}
         <div className="space-y-3">
-          <h2 className="text-lg font-bold">Danh sách món ({products.length})</h2>
+          <h2 className="text-lg font-bold">
+            Danh sách món ({shown.length}
+            {shown.length !== products.length ? `/${products.length}` : ''})
+          </h2>
+
+          {/* Tìm + lọc */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 rounded-lg border bg-card px-3">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm món (tên hoặc viết tắt, không cần dấu)…"
+                className="w-full bg-transparent py-2.5 text-sm outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Xoá tìm kiếm"
+                  className="rounded p-1 text-muted-foreground hover:bg-muted"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[{ id: 'all' as const, name: 'Tất cả', count: products.length }, ...catChips].map(
+                (c) => (
+                  <button
+                    key={String(c.id)}
+                    type="button"
+                    onClick={() => setFilterCat(c.id)}
+                    className={cn(
+                      'rounded-full border px-3 py-1.5 text-sm font-medium transition',
+                      filterCat === c.id
+                        ? 'border-foreground bg-foreground text-background'
+                        : 'bg-card hover:bg-muted',
+                    )}
+                  >
+                    {c.name} <span className="opacity-60">{c.count}</span>
+                  </button>
+                ),
+              )}
+            </div>
+            <div className="flex gap-2 text-sm">
+              {(
+                [
+                  ['all', 'Tất cả trạng thái'],
+                  ['active', 'Đang bán'],
+                  ['hidden', 'Đã ẩn'],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setFilterStatus(v)}
+                  className={cn(
+                    'rounded-lg px-2.5 py-1 font-medium',
+                    filterStatus === v ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {shown.length === 0 && (
+            <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+              Không có món nào khớp.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {products.map((p) => {
+            {shown.map((p) => {
               const img = resolveImageUrl(p.imageUrl);
               return (
                 <div
