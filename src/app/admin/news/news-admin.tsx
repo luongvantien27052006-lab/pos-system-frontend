@@ -23,7 +23,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import { resolveImageUrl } from '@/lib/image';
 import { cn } from '@/lib/utils';
-import type { NewsItem } from '@/types';
+import type { NewsItem, NewsKind } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Toast, type ToastState } from '@/components/ui/toast';
 
@@ -37,7 +37,35 @@ function formatDate(iso: string | null): string {
   return d.toLocaleDateString('vi-VN');
 }
 
-export function NewsAdmin() {
+/** Chữ hiển thị theo loại bài: tin tức hoặc giới thiệu quán. */
+const TEXT = {
+  NEWS: {
+    heading: 'Quản lý tin tức',
+    intro: 'Đăng thông báo, tin khuyến mãi… sẽ hiển thị trên app khách.',
+    noun: 'tin',
+    list: 'Danh sách tin',
+    create: 'Đăng tin mới',
+    submit: 'Đăng tin',
+    titlePh: 'VD: Ưu đãi cuối tuần',
+    contentPh: 'Nội dung chi tiết của tin…',
+    note: 'Đăng tin mới sẽ gửi thông báo tới tất cả khách có app.',
+  },
+  ABOUT: {
+    heading: 'Giới thiệu quán trên app',
+    intro:
+      'Các bài này nằm ở cuối Trang chủ app và mục Tài khoản → Về Mọng Fruits.',
+    noun: 'bài',
+    list: 'Danh sách bài giới thiệu',
+    create: 'Thêm bài giới thiệu',
+    submit: 'Đăng bài',
+    titlePh: 'VD: Câu chuyện của Mọng',
+    contentPh: 'Nội dung giới thiệu…',
+    note: 'Bài giới thiệu không gửi thông báo tới khách.',
+  },
+} as const;
+
+export function NewsAdmin({ kind = 'NEWS' }: { kind?: NewsKind }) {
+  const t = TEXT[kind];
   const [items, setItems] = useState<NewsItem[]>([]);
   const [editing, setEditing] = useState<NewsItem | null>(null);
 
@@ -55,9 +83,9 @@ export function NewsAdmin() {
 
   const reload = async () => {
     try {
-      setItems(await api.listNewsAdmin());
+      setItems(await api.listNewsAdmin(kind));
     } catch {
-      setToast({ type: 'error', message: 'Không tải được tin tức' });
+      setToast({ type: 'error', message: `Không tải được ${t.list.toLowerCase()}` });
     } finally {
       setLoading(false);
     }
@@ -65,7 +93,8 @@ export function NewsAdmin() {
 
   useEffect(() => {
     reload();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind]);
 
   // Xem trước ảnh
   useEffect(() => {
@@ -119,17 +148,17 @@ export function NewsAdmin() {
 
       if (editing) {
         await api.updateNews(editing.id, body);
-        setToast({ type: 'success', message: 'Đã cập nhật tin' });
+        setToast({ type: 'success', message: `Đã cập nhật ${t.noun}` });
       } else {
-        await api.createNews(body);
-        setToast({ type: 'success', message: 'Đã đăng tin mới' });
+        await api.createNews({ ...body, kind });
+        setToast({ type: 'success', message: `Đã đăng ${t.noun} mới` });
       }
       resetForm();
       await reload();
     } catch (e) {
       setToast({
         type: 'error',
-        message: e instanceof ApiError ? e.message : 'Lưu tin thất bại',
+        message: e instanceof ApiError ? e.message : `Lưu ${t.noun} thất bại`,
       });
     } finally {
       setSubmitting(false);
@@ -150,13 +179,13 @@ export function NewsAdmin() {
   };
 
   const remove = async (n: NewsItem) => {
-    if (!window.confirm(`Xoá tin "${n.title}"?`)) return;
+    if (!window.confirm(`Xoá ${t.noun} "${n.title}"?`)) return;
     try {
       await api.deleteNews(n.id);
       setItems((prev) => prev.filter((x) => x.id !== n.id));
-      setToast({ type: 'success', message: 'Đã xoá tin' });
+      setToast({ type: 'success', message: `Đã xoá ${t.noun}` });
     } catch {
-      setToast({ type: 'error', message: 'Không xoá được tin' });
+      setToast({ type: 'error', message: `Không xoá được ${t.noun}` });
     }
   };
 
@@ -174,10 +203,11 @@ export function NewsAdmin() {
         >
           <ArrowLeft className="h-4 w-4" /> Trang chủ
         </Link>
-        <h1 className="text-2xl font-bold">Quản lý tin tức</h1>
+        <h1 className="text-2xl font-bold">{t.heading}</h1>
         <p className="text-sm text-muted-foreground">
-          Đăng thông báo, tin khuyến mãi… sẽ hiển thị trên app khách.
+          {t.intro}
         </p>
+        <p className="mt-1 text-xs text-muted-foreground">{t.note}</p>
       </header>
 
       <div className="grid gap-8 lg:grid-cols-[380px_1fr]">
@@ -185,7 +215,7 @@ export function NewsAdmin() {
         <div className="h-fit space-y-4 rounded-2xl border bg-card p-6">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold">
-              {editing ? 'Sửa tin' : 'Đăng tin mới'}
+              {editing ? `Sửa ${t.noun}` : t.create}
             </h2>
             {editing && (
               <button
@@ -204,7 +234,7 @@ export function NewsAdmin() {
               className={inputClass}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="VD: Ưu đãi cuối tuần"
+              placeholder={t.titlePh}
             />
           </div>
 
@@ -224,7 +254,7 @@ export function NewsAdmin() {
               className={cn(inputClass, 'min-h-[140px] resize-y')}
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="Nội dung chi tiết của tin…"
+              placeholder={t.contentPh}
             />
           </div>
 
@@ -233,7 +263,7 @@ export function NewsAdmin() {
               Ảnh bìa (tùy chọn)
             </label>
             <div className="flex items-center gap-4">
-              <label className="flex h-24 w-24 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed bg-muted/40 transition hover:border-accent">
+              <label className="flex h-24 w-40 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed bg-muted/40 transition hover:border-accent">
                 {previewSrc ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -253,9 +283,11 @@ export function NewsAdmin() {
                 />
               </label>
               <p className="text-xs text-muted-foreground">
-                JPG, PNG, WEBP
+                Ảnh ngang 16:9 (vd 1600×900)
                 <br />
-                Tối đa 5MB
+                Chữ/hình chính chừa lề ~12%
+                <br />
+                JPG, PNG, WEBP · tối đa 5MB
                 {editing && (
                   <>
                     <br />
@@ -284,13 +316,13 @@ export function NewsAdmin() {
             onClick={submit}
           >
             {submitting && <Loader2 className="h-5 w-5 animate-spin" />}
-            {submitting ? 'Đang lưu…' : editing ? 'Cập nhật' : 'Đăng tin'}
+            {submitting ? 'Đang lưu…' : editing ? 'Cập nhật' : t.submit}
           </Button>
         </div>
 
         {/* Danh sách tin */}
         <div className="space-y-3">
-          <h2 className="text-lg font-bold">Danh sách tin ({items.length})</h2>
+          <h2 className="text-lg font-bold">{t.list} ({items.length})</h2>
 
           {loading ? (
             <div className="flex items-center gap-2 text-muted-foreground">
@@ -298,7 +330,7 @@ export function NewsAdmin() {
             </div>
           ) : items.length === 0 ? (
             <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
-              Chưa có tin nào. Đăng tin đầu tiên ở khung bên trái.
+              Chưa có {t.noun} nào. Thêm {t.noun} đầu tiên ở khung bên trái.
             </div>
           ) : (
             <div className="space-y-3">
@@ -317,7 +349,7 @@ export function NewsAdmin() {
                       <img
                         src={img}
                         alt={n.title}
-                        className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                        className="h-16 w-28 shrink-0 rounded-lg object-cover"
                       />
                     ) : (
                       <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -349,7 +381,7 @@ export function NewsAdmin() {
                     <div className="flex flex-col gap-1">
                       <button
                         type="button"
-                        aria-label="Sửa tin"
+                        aria-label={`Sửa ${t.noun}`}
                         onClick={() => startEdit(n)}
                         className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-accent"
                       >
@@ -357,7 +389,7 @@ export function NewsAdmin() {
                       </button>
                       <button
                         type="button"
-                        aria-label={n.isPublished ? 'Ẩn tin' : 'Hiển thị'}
+                        aria-label={n.isPublished ? `Ẩn ${t.noun}` : 'Hiển thị'}
                         onClick={() => togglePublish(n)}
                         className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                       >
@@ -369,7 +401,7 @@ export function NewsAdmin() {
                       </button>
                       <button
                         type="button"
-                        aria-label="Xoá tin"
+                        aria-label={`Xoá ${t.noun}`}
                         onClick={() => remove(n)}
                         className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-warning-foreground"
                       >

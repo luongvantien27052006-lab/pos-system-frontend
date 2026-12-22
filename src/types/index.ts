@@ -197,8 +197,12 @@ export interface VoucherItem {
 }
 
 // --- Quản trị tin tức ---
+/** NEWS = sự kiện/tin tức, ABOUT = bài giới thiệu quán trên app. */
+export type NewsKind = 'NEWS' | 'ABOUT';
+
 export interface NewsItem {
   id: string;
+  kind?: NewsKind;
   title: string;
   summary: string | null;
   content: string;

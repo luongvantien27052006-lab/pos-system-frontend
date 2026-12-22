@@ -25,6 +25,7 @@ import type {
   StoreHours,
   TableInfo,
   NewsItem,
+  NewsKind,
   VoucherItem,
   LoyaltyLookup,
 } from '@/types';
@@ -444,13 +445,14 @@ export const api = {
     request<{ ok: boolean }>('/staff/change-pin', { method: 'POST', body }),
 
   // --- Quản trị tin tức (proxy sang App backend) ---
-  listNewsAdmin: async (): Promise<NewsItem[]> => {
-    const r = await request<any>('/news?limit=50');
+  listNewsAdmin: async (kind: NewsKind = 'NEWS'): Promise<NewsItem[]> => {
+    const r = await request<any>(`/news?limit=50&kind=${kind}`);
     const items =
       (r && r.data && r.data.items) ?? (r && r.items) ?? (Array.isArray(r) ? r : []);
     return items as NewsItem[];
   },
   createNews: async (body: {
+    kind?: NewsKind;
     title: string;
     summary: string | null;
     content: string;

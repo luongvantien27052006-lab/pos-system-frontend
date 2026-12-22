@@ -69,6 +69,12 @@ const surfaces = [
     tag: 'Admin',
   },
   {
+    href: '/admin/about',
+    title: 'Giới thiệu quán trên app',
+    desc: 'Bài giới thiệu ở cuối Trang chủ app: câu chuyện, menu, địa chỉ…',
+    tag: 'Admin',
+  },
+  {
     href: '/admin/tables',
     title: 'Quản lý bàn & QR',
     desc: 'Thêm bàn, in mã QR cho từng bàn',
