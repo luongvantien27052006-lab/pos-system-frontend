@@ -95,7 +95,22 @@ export interface SessionLoyalty {
   pointsBalance: number | null;
   promoLabel?: string | null;
   promoDiscount?: number;
+  voucherId?: string | null;
 }
+
+/** Voucher trong ví App của khách, tính sẵn cho giỏ hiện tại. */
+export interface PosVoucher {
+  id: string;
+  code: string;
+  name: string;
+  label: string;
+  discount: number;
+  reason: string | null; // lý do không dùng được (null = dùng được)
+  expiresAt: string | null;
+}
+
+/** Nơi dùng voucher. */
+export type VoucherChannel = 'BOTH' | 'APP' | 'POS';
 
 /** Kết quả tra SĐT tích điểm (GET /loyalty/lookup). */
 export interface LoyaltyLookup {
@@ -182,6 +197,7 @@ export interface AdminProduct {
 // --- Quản trị voucher ---
 export interface VoucherItem {
   id: string;
+  channel?: VoucherChannel;
   code: string;
   name: string;
   type: string;

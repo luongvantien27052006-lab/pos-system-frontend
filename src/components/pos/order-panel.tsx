@@ -1,11 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Banknote, CheckCircle2, Gift, QrCode, Search, Star, Trash2, X } from 'lucide-react';
+import { Banknote, CheckCircle2, Gift, QrCode, Search, Star, Ticket, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useSocketEvent } from '@/lib/socket';
 import { type CartItem, cartTotal, toAddItems } from '@/lib/cart';
-import { type LoyaltyLookup, type OrderPaidEvent, type QrInfo, SOCKET_EVENTS } from '@/types';
+import {
+  type LoyaltyLookup,
+  type OrderPaidEvent,
+  type PosVoucher,
+  type QrInfo,
+  SOCKET_EVENTS,
+} from '@/types';
 import { formatNumber, formatVnd } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { QuantityStepper } from '@/components/ui/quantity-stepper';
@@ -17,6 +23,58 @@ const QUICK = [50000, 100000, 200000, 500000];
 
 function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : 'Có lỗi xảy ra, thử lại';
+}
+
+/** Gộp số lượng theo món để gửi server tính khuyến mại / voucher. */
+function cartQty(cart: CartItem[]) {
+  const qty = new Map<number, number>();
+  for (const c of cart) qty.set(c.product.id, (qty.get(c.product.id) ?? 0) + c.quantity);
+  return [...qty].map(([productId, quantity]) => ({ productId, quantity }));
+}
+
+/** Ví của khách + mã khách vừa đọc (không lặp). */
+function mergeVouchers(r: { vouchers: PosVoucher[]; byCode: PosVoucher | null }) {
+  const { vouchers, byCode } = r;
+  return byCode && !vouchers.some((v) => v.id === byCode.id) ? [byCode, ...vouchers] : vouchers;
+}
+
+/** 1 dòng ưu đãi chọn được (KM hoặc voucher). */
+function DealRow({
+  icon,
+  title,
+  hint,
+  amount,
+  selected,
+  disabled,
+  onPick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  hint?: string;
+  amount: number;
+  selected: boolean;
+  disabled: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onPick}
+      className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition ${
+        selected ? 'border-accent bg-accent/10' : 'bg-background hover:bg-muted'
+      } ${disabled && !selected ? 'cursor-not-allowed opacity-50' : ''}`}
+    >
+      <span className={selected ? 'text-accent' : 'text-muted-foreground'}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium leading-snug">{title}</span>
+        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      </span>
+      {amount > 0 && <span className="font-semibold tabular">-{formatVnd(amount)}</span>}
+    </button>
+  );
 }
 
 export function OrderPanel({
@@ -37,31 +95,45 @@ export function OrderPanel({
   const [lookingUp, setLookingUp] = useState(false);
   // Khuyến mại (Mua 1 tặng 1 / Cốc thứ 2 9K): chỉ khách là thành viên App.
   const [promo, setPromo] = useState<{ label: string; discount: number; cups: number } | null>(null);
+  // Voucher trong ví App. Mỗi đơn 1 ưu đãi: KM hoặc 1 voucher.
+  // Mặc định là KM; voucher của khách chỉ dùng khi thu ngân bấm chọn (id voucher).
+  const [vouchers, setVouchers] = useState<PosVoucher[]>([]);
+  const [extraCode, setExtraCode] = useState(''); // mã khách đọc (đã tra)
+  const [codeInput, setCodeInput] = useState('');
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [pick, setPick] = useState<string | null>(null);
   const cartSig = cart.map((c) => `${c.product.id}x${c.quantity}`).join(',');
   useEffect(() => {
     if (!member?.registered || !cart.length) {
       setPromo(null);
+      setVouchers([]);
       return;
     }
     let alive = true;
     const t = setTimeout(() => {
-      const qty = new Map<number, number>();
-      for (const c of cart) qty.set(c.product.id, (qty.get(c.product.id) ?? 0) + c.quantity);
+      const items = cartQty(cart);
       api
-        .promoPreview(
-          [...qty].map(([productId, quantity]) => ({ productId, quantity })),
-          subtotal,
-        )
+        .promoPreview(items, subtotal)
         .then((r) => alive && setPromo(r.promo))
         .catch(() => alive && setPromo(null));
+      api
+        .voucherOptions(member.phone, items, subtotal, extraCode || undefined)
+        .then((r) => alive && setVouchers(mergeVouchers(r)))
+        .catch(() => alive && setVouchers([]));
     }, 250);
     return () => {
       alive = false;
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [member?.registered, cartSig, subtotal]);
-  const promoDiscount = promo?.discount ?? 0;
+  }, [member?.registered, member?.phone, cartSig, subtotal, extraCode]);
+  const usable = vouchers.filter((v) => !v.reason);
+  const best = usable.reduce<PosVoucher | null>(
+    (a, b) => (!a || b.discount > a.discount ? b : a),
+    null,
+  );
+  const voucher = usable.find((v) => v.id === pick) ?? null;
+  const promoDiscount = voucher ? voucher.discount : (promo?.discount ?? 0);
   const afterPromo = Math.max(0, subtotal - promoDiscount);
   const maxUsable = member
     ? Math.min(
@@ -79,6 +151,13 @@ export function OrderPanel({
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState<QrInfo | null>(null);
 
+  const resetVoucher = useCallback(() => {
+    setVouchers([]);
+    setExtraCode('');
+    setCodeInput('');
+    setPick(null);
+  }, []);
+
   const reset = useCallback(() => {
     setPhase('entry');
     setSessionId(null);
@@ -88,8 +167,9 @@ export function OrderPanel({
     setPhone('');
     setMember(null);
     setUsePts(0);
+    resetVoucher();
     onClear();
-  }, [onClear]);
+  }, [onClear, resetVoucher]);
 
   const lookup = async () => {
     if (!phone.trim()) return;
@@ -99,6 +179,7 @@ export function OrderPanel({
       const m = await api.lookupLoyalty(phone, subtotal);
       setMember(m);
       setUsePts(0);
+      resetVoucher();
     } catch (e) {
       setMember(null);
       setError(errMsg(e));
@@ -111,6 +192,27 @@ export function OrderPanel({
     setMember(null);
     setPhone('');
     setUsePts(0);
+    resetVoucher();
+  };
+
+  // Khách đọc mã (vd mã công khai không nằm trong ví).
+  const addCode = async () => {
+    const code = codeInput.trim().toUpperCase();
+    if (!code || !member) return;
+    setCodeBusy(true);
+    setError(null);
+    try {
+      const r = await api.voucherOptions(member.phone, cartQty(cart), subtotal, code);
+      setVouchers(mergeVouchers(r));
+      setExtraCode(code);
+      setCodeInput('');
+      if (r.byCode && !r.byCode.reason) setPick(r.byCode.id);
+      else if (r.byCode) setError(`${code}: ${r.byCode.reason}`);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setCodeBusy(false);
+    }
   };
 
   // Tiền về (xác nhận tiền mặt hoặc webhook CK) cho đơn này -> reset panel
@@ -126,7 +228,9 @@ export function OrderPanel({
     const s = await api.createCounterSession();
     await api.addItems(s.id, toAddItems(cart));
     // Gắn SĐT khách để tích/tiêu điểm (trừ điểm khi thanh toán xong).
-    if (member) await api.setSessionCustomer(s.id, member.phone, pts);
+    if (member) {
+      await api.setSessionCustomer(s.id, member.phone, pts, voucher?.id);
+    }
     setSessionId(s.id);
     return s.id;
   };
@@ -308,6 +412,71 @@ export function OrderPanel({
                   </div>
                 </div>
               )}
+              {member.registered && !empty && (
+                <div className="space-y-1.5 border-t pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">Ưu đãi (chọn 1)</span>
+                    {usable.length > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {usable.length} voucher dùng được
+                      </span>
+                    )}
+                  </div>
+                  <div role="radiogroup" className="max-h-44 space-y-1.5 overflow-y-auto">
+                    {promo && (
+                      <DealRow
+                        icon={<Gift className="h-4 w-4" />}
+                        title={promo.label}
+                        hint={`${promo.cups} ly được giảm`}
+                        amount={promo.discount}
+                        selected={!voucher}
+                        disabled={phase !== 'entry'}
+                        onPick={() => setPick(null)}
+                      />
+                    )}
+                    {vouchers.map((v) => (
+                      <DealRow
+                        key={v.id}
+                        icon={<Ticket className="h-4 w-4" />}
+                        title={v.name}
+                        hint={
+                          v.reason ??
+                          `${v.code} · ${v.label}${v.id === best?.id && v.discount > (promo?.discount ?? 0) ? ' · Lợi nhất' : ''}`
+                        }
+                        amount={v.discount}
+                        selected={voucher?.id === v.id}
+                        disabled={!!v.reason || phase !== 'entry'}
+                        onPick={() => setPick(voucher?.id === v.id ? null : v.id)}
+                      />
+                    ))}
+                    {!promo && !vouchers.length && (
+                      <p className="text-xs text-muted-foreground">
+                        Khách chưa có voucher dùng tại quầy.
+                      </p>
+                    )}
+                  </div>
+                  {phase === 'entry' && (
+                    <div className="flex gap-2">
+                      <input
+                        value={codeInput}
+                        onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => e.key === 'Enter' && addCode()}
+                        placeholder="Nhập mã khách đọc"
+                        aria-label="Mã voucher khách đọc"
+                        className="min-w-0 flex-1 rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-accent"
+                      />
+                      <button
+                        type="button"
+                        disabled={!codeInput.trim() || codeBusy}
+                        onClick={addCode}
+                        className="rounded-lg border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                      >
+                        Áp mã
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="text-xs text-muted-foreground">
                 Đơn này được cộng +{earnPreview} điểm · 1 điểm = {formatVnd(member.pointValue)}
               </div>
@@ -321,10 +490,11 @@ export function OrderPanel({
               <span className="text-muted-foreground">Tiền hàng</span>
               <span className="tabular">{formatVnd(subtotal)}</span>
             </div>
-            {promo && promoDiscount > 0 && (
+            {promoDiscount > 0 && (
               <div className="flex justify-between font-medium text-accent">
                 <span className="flex items-center gap-1">
-                  <Gift className="h-4 w-4" /> {promo.label} ({promo.cups} ly)
+                  {voucher ? <Ticket className="h-4 w-4" /> : <Gift className="h-4 w-4" />}{' '}
+                  {voucher ? `Voucher ${voucher.code}` : `${promo?.label} (${promo?.cups} ly)`}
                 </span>
                 <span className="tabular">-{formatVnd(promoDiscount)}</span>
               </div>

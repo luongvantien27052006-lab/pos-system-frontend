@@ -27,6 +27,8 @@ import type {
   NewsItem,
   NewsKind,
   VoucherItem,
+  PosVoucher,
+  VoucherChannel,
   LoyaltyLookup,
 } from '@/types';
 
@@ -270,10 +272,25 @@ export const api = {
       '/loyalty/promo-preview',
       { method: 'POST', body: { items, subtotal } },
     ),
-  setSessionCustomer: (sessionId: number, phone: string | null, usePoints: number) =>
+  voucherOptions: (
+    phone: string,
+    items: Array<{ productId: number; quantity: number }>,
+    subtotal: number,
+    code?: string,
+  ) =>
+    request<{ vouchers: PosVoucher[]; byCode: PosVoucher | null }>('/loyalty/voucher-options', {
+      method: 'POST',
+      body: { phone, items, subtotal, code },
+    }),
+  setSessionCustomer: (
+    sessionId: number,
+    phone: string | null,
+    usePoints: number,
+    voucherId?: string | null,
+  ) =>
     request<OrderSession>(`/loyalty/sessions/${sessionId}`, {
       method: 'POST',
-      body: { phone: phone ?? '', usePoints },
+      body: { phone: phone ?? '', usePoints, ...(voucherId ? { voucherId } : {}) },
     }),
 
   // --- Thanh toán ---
@@ -521,6 +538,7 @@ export const api = {
     startDate: string;
     endDate: string;
     isPublic?: boolean;
+    channel?: VoucherChannel;
   }): Promise<VoucherItem> => {
     const r = await request<any>('/vouchers', { method: 'POST', body });
     return ((r && r.data) ?? r) as VoucherItem;

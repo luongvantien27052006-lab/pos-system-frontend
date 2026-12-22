@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { ArrowLeft, Loader2, Ticket } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import type { VoucherItem } from '@/types';
+import type { VoucherChannel, VoucherItem } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Toast, type ToastState } from '@/components/ui/toast';
 
@@ -31,6 +31,12 @@ function plusDaysLocal(days: number) {
   return d.toISOString().slice(0, 16);
 }
 
+const CHANNEL_LABEL: Record<VoucherChannel, string> = {
+  BOTH: 'App và tại quầy',
+  APP: 'Chỉ trên app',
+  POS: 'Chỉ tại quầy',
+};
+
 export function VouchersAdmin() {
   const [items, setItems] = useState<VoucherItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +52,7 @@ export function VouchersAdmin() {
   const [totalUsageLimit, setTotalUsageLimit] = useState('');
   const [perUserLimit, setPerUserLimit] = useState('1');
   const [isPublic, setIsPublic] = useState(true);
+  const [channel, setChannel] = useState<VoucherChannel>('BOTH');
   const [startDate, setStartDate] = useState(plusDaysLocal(0));
   const [endDate, setEndDate] = useState(plusDaysLocal(30));
 
@@ -67,6 +74,7 @@ export function VouchersAdmin() {
     setName('');
     setType('PERCENTAGE');
     setIsPublic(true);
+    setChannel('BOTH');
     setDiscountValue('20');
     setMinOrderValue('0');
     setMaxDiscountAmount('');
@@ -99,6 +107,7 @@ export function VouchersAdmin() {
         startDate: new Date(startDate).toISOString(),
         endDate: new Date(endDate).toISOString(),
         isPublic,
+        channel: type === 'SHIPPING' ? 'APP' : channel,
       });
       setToast({ type: 'success', message: 'Đã tạo voucher' });
       reset();
@@ -160,6 +169,27 @@ export function VouchersAdmin() {
               </label>
               <input className={inputClass} type="number" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} />
             </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="voucher-channel">
+              Dùng ở đâu
+            </label>
+            <select
+              id="voucher-channel"
+              className={inputClass}
+              value={type === 'SHIPPING' ? 'APP' : channel}
+              disabled={type === 'SHIPPING'}
+              onChange={(e) => setChannel(e.target.value as VoucherChannel)}
+            >
+              <option value="BOTH">App và tại quầy</option>
+              <option value="APP">Chỉ trên app</option>
+              <option value="POS">Chỉ tại quầy</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {type === 'SHIPPING'
+                ? 'Mã giảm phí ship chỉ dùng khi đặt giao hàng trên app.'
+                : 'Không cộng dồn với Mua 1 tặng 1 / Cốc thứ 2 9K: khách hưởng ưu đãi lợi hơn.'}
+            </p>
           </div>
           <div>
             <label className="mb-1 block text-sm font-medium">Đơn tối thiểu (đ)</label>
@@ -259,7 +289,8 @@ export function VouchersAdmin() {
                           : ''}
                       </div>
                       <div className="mt-1 text-xs text-muted-foreground">
-                        HSD {fmtDate(v.end_date)} · Giới hạn {v.per_user_limit}/người ·{' '}
+                        <b>{CHANNEL_LABEL[isShip ? 'APP' : (v.channel ?? 'BOTH')]}</b> · HSD{' '}
+                        {fmtDate(v.end_date)} · Giới hạn {v.per_user_limit}/người ·{' '}
                         {v.total_usage_limit
                           ? `Đã dùng ${v.total_used_count}/${v.total_usage_limit}`
                           : `Đã dùng ${v.total_used_count} (không giới hạn)`}
