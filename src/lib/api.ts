@@ -268,7 +268,10 @@ export const api = {
       `/loyalty/lookup?phone=${encodeURIComponent(phone)}&amount=${Math.round(amount)}`,
     ),
   promoPreview: (items: Array<{ productId: number; quantity: number }>, subtotal: number) =>
-    request<{ promo: { code: string; label: string; discount: number; cups: number } | null }>(
+    request<{
+      promo: { code: string; label: string; discount: number; cups: number } | null;
+      hint?: string | null;
+    }>(
       '/loyalty/promo-preview',
       { method: 'POST', body: { items, subtotal } },
     ),

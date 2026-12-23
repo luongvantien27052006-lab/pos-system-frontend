@@ -102,10 +102,12 @@ export function OrderPanel({
   const [codeInput, setCodeInput] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
   const [pick, setPick] = useState<string | null>(null);
+  const [promoHint, setPromoHint] = useState<string | null>(null);
   const cartSig = cart.map((c) => `${c.product.id}x${c.quantity}`).join(',');
   useEffect(() => {
     if (!member?.registered || !cart.length) {
       setPromo(null);
+      setPromoHint(null);
       setVouchers([]);
       return;
     }
@@ -114,8 +116,12 @@ export function OrderPanel({
       const items = cartQty(cart);
       api
         .promoPreview(items, subtotal)
-        .then((r) => alive && setPromo(r.promo))
-        .catch(() => alive && setPromo(null));
+        .then((r) => {
+          if (!alive) return;
+          setPromo(r.promo);
+          setPromoHint(r.hint ?? null);
+        })
+        .catch(() => alive && (setPromo(null), setPromoHint(null)));
       api
         .voucherOptions(member.phone, items, subtotal, extraCode || undefined)
         .then((r) => alive && setVouchers(mergeVouchers(r)))
@@ -422,6 +428,9 @@ export function OrderPanel({
                       </span>
                     )}
                   </div>
+                  {promoHint && (
+                    <p className="text-xs text-accent">{promoHint}</p>
+                  )}
                   <div role="radiogroup" className="max-h-44 space-y-1.5 overflow-y-auto">
                     {promo && (
                       <DealRow
