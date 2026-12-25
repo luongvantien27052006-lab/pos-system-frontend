@@ -93,8 +93,11 @@ export function MenuPanel({
             </span>
           )}
         </span>
-        <span className="tabular font-semibold text-accent">
-          {formatVnd(p.price)}
+        <span className="flex items-baseline justify-between gap-1">
+          <span className="tabular font-semibold text-accent">{formatVnd(p.price)}</span>
+          {p.sizeLabel && (
+            <span className="text-xs font-medium text-muted-foreground">{p.sizeLabel}</span>
+          )}
         </span>
       </button>
     );

@@ -312,7 +312,14 @@ export function OrderPanel({
         {cart.map((c) => (
           <div key={c.key} className="flex gap-3">
             <div className="min-w-0 flex-1">
-              <div className="font-medium">{c.product.name}</div>
+              <div className="font-medium">
+                {c.product.name}
+                {c.product.sizeLabel && (
+                  <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                    {c.product.sizeLabel}
+                  </span>
+                )}
+              </div>
               {c.options.map((o) => (
                 <div key={o.id} className="text-xs text-muted-foreground">
                   + {o.name}

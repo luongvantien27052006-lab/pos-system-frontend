@@ -74,6 +74,7 @@ export function ToppingSheet({
             <h2 className="text-xl font-bold leading-tight">{product.name}</h2>
             <p className="text-sm tabular text-muted-foreground">
               {formatVnd(isFruit ? unit : product.price)}
+              {product.sizeLabel ? ` · ${product.sizeLabel}` : ''}
             </p>
           </div>
           <button

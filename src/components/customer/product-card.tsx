@@ -37,6 +37,9 @@ export function ProductCard({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <h3 className="font-semibold leading-tight">{product.name}</h3>
+        {product.sizeLabel && (
+          <span className="text-xs font-medium text-muted-foreground">{product.sizeLabel}</span>
+        )}
         {product.options.length > 0 && (
           <span className="text-xs text-muted-foreground">
             Có topping tuỳ chọn

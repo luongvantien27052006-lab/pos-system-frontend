@@ -26,6 +26,7 @@ export interface MenuProduct {
   id: number;
   name: string;
   shortName: string | null;
+  sizeLabel?: string | null; // '700ml'
   price: number;
   imageUrl: string | null;
   isAvailable: boolean;
@@ -186,6 +187,7 @@ export interface AdminProduct {
   id: number;
   name: string;
   shortName: string | null;
+  sizeLabel?: string | null;
   price: number;
   imageUrl: string | null;
   isAvailable: boolean;

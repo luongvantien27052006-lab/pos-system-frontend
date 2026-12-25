@@ -36,6 +36,7 @@ export function ProductsAdmin() {
 
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
+  const [sizeLabel, setSizeLabel] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -89,6 +90,7 @@ export function ProductsAdmin() {
     setEditing(null);
     setName('');
     setPrice('');
+    setSizeLabel('');
     setFile(null);
     setCategoryId(categories[0] ? String(categories[0].id) : '');
     if (fileRef.current) fileRef.current.value = '';
@@ -98,6 +100,7 @@ export function ProductsAdmin() {
     setEditing(p);
     setName(p.name);
     setPrice(String(p.price));
+    setSizeLabel(p.sizeLabel ?? '');
     setCategoryId(String(p.categoryId));
     setFile(null);
     if (fileRef.current) fileRef.current.value = '';
@@ -132,6 +135,7 @@ export function ProductsAdmin() {
     form.append('name', name.trim());
     form.append('price', String(Number(price)));
     form.append('category_id', categoryId);
+    form.append('size_label', sizeLabel.trim());
     if (file) form.append('image', file);
 
     setSubmitting(true);
@@ -343,6 +347,21 @@ export function ProductsAdmin() {
           </div>
 
           <div>
+            <label className="mb-1 block text-sm font-medium" htmlFor="size-label">
+              Dung tích (không bắt buộc)
+            </label>
+            <input
+              id="size-label"
+              className={inputClass}
+              value={sizeLabel}
+              maxLength={30}
+              onChange={(e) => setSizeLabel(e.target.value)}
+              placeholder="VD: 700ml"
+            />
+            <p className="mt-1 text-xs text-muted-foreground">Hiện cạnh giá trên POS và app.</p>
+          </div>
+
+          <div>
             <label className="mb-1 block text-sm font-medium">Danh mục</label>
             <select
               className={inputClass}
@@ -514,6 +533,11 @@ export function ProductsAdmin() {
                     </div>
                     <div className="text-sm font-semibold tabular text-accent">
                       {formatVnd(p.price)}
+                      {p.sizeLabel && (
+                        <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                          {p.sizeLabel}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-col gap-1">
