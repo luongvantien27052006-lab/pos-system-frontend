@@ -23,6 +23,7 @@ import {
   SOCKET_EVENTS,
 } from '@/types';
 import { formatVnd } from '@/lib/format';
+import { prepareNewOrderVoice, sayNewOrder } from '@/lib/new-order-voice';
 import { Button } from '@/components/ui/button';
 import { Toast, type ToastState } from '@/components/ui/toast';
 
@@ -59,7 +60,7 @@ const STATUS_META: Record<
   CANCELLED: { label: 'Đã hủy', cls: 'bg-destructive/15 text-destructive' },
 };
 
-/** Chuông báo đơn mới (1 tiếng êm). */
+/** Chuông dự phòng khi không phát được giọng nói báo đơn mới. */
 function ding() {
   beep([{ at: 0, freq: 880, type: 'sine' }]);
 }
@@ -132,11 +133,16 @@ export function OnlineOrders() {
     return () => clearInterval(timer);
   }, [refetch]);
 
-  // Đơn mới -> tải lại + chuông.
+  // Tải sẵn giọng nói báo đơn.
+  useEffect(() => prepareNewOrderVoice(), []);
+
+  // Đơn mới -> tải lại + đọc "Bạn có đơn app mới".
   const onIncoming = useCallback(
     (_e: AppOrderIncomingEvent) => {
       void refetch();
-      ding();
+      void sayNewOrder().then((ok) => {
+        if (!ok) ding();
+      });
     },
     [refetch],
   );
