@@ -48,6 +48,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!menu|staff-login|api|_next/static|_next/image|favicon.ico).*)',
+    // sounds/: file âm thanh báo đơn, máy nhân viên cần tải được.
+    '/((?!menu|staff-login|api|sounds/|_next/static|_next/image|favicon.ico).*)',
   ],
 };
