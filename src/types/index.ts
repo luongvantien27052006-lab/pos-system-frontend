@@ -216,6 +216,9 @@ export interface AdminProduct {
   imageUrl: string | null;
   isAvailable: boolean;
   isActive: boolean;
+  /** Đang bán tại quầy / trên App. */
+  sellPos: boolean;
+  sellApp: boolean;
   categoryId: number;
   categoryName?: string;
 }

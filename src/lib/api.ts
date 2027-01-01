@@ -107,6 +107,8 @@ export type FruitProduct = {
   price: number;
   category?: string;
   is_available?: boolean;
+  hide_pos?: boolean;
+  hide_app?: boolean;
   options?: FruitOption[];
 };
 
@@ -475,6 +477,10 @@ export const api = {
     request<{ ok: boolean; id: number }>(`/products/${id}/restore`, {
       method: 'PATCH',
     }),
+
+  /** Bán / ẩn món riêng tại quầy hoặc riêng trên App. */
+  setProductChannels: (id: number, body: { pos?: boolean; app?: boolean }) =>
+    request<AdminProduct>(`/products/${id}/channels`, { method: 'PATCH', body }),
 
   // --- Quản trị danh mục ---
   listCategories: () => request<AdminCategory[]>('/categories'),

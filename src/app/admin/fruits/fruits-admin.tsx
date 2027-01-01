@@ -360,6 +360,11 @@ export function FruitsAdmin() {
                     {p.is_available === false && (
                       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">đã ẩn</span>
                     )}
+                    {(p.hide_app || p.hide_pos) && (
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs">
+                        {p.hide_app ? 'Chỉ bán tại quầy' : 'Chỉ bán trên App'}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     S {money(sizePrice(p, 'size_s'))} · M {money(sizePrice(p, 'size_m'))} · L{' '}

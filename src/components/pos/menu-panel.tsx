@@ -44,8 +44,9 @@ export function MenuPanel({
   const [activeCat, setActiveCat] = useState(menu.categories[0]?.id ?? 0);
   const [query, setQuery] = useState('');
 
-  const cat =
-    menu.categories.find((c) => c.id === activeCat) ?? menu.categories[0];
+  // Danh mục không còn món nào bán tại quầy -> không hiện tab trống.
+  const cats = menu.categories.filter((c) => c.products.length > 0);
+  const cat = cats.find((c) => c.id === activeCat) ?? cats[0];
   const searching = query.trim().length > 0;
 
   const results = useMemo(() => {
@@ -143,14 +144,14 @@ export function MenuPanel({
         <>
           {/* Tab danh mục */}
           <div className="flex gap-2 overflow-x-auto border-b p-3">
-            {menu.categories.map((c) => (
+            {cats.map((c) => (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => setActiveCat(c.id)}
                 className={cn(
                   'whitespace-nowrap rounded-lg px-4 py-2 font-semibold transition',
-                  c.id === activeCat
+                  c.id === cat?.id
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-muted text-muted-foreground hover:bg-muted/70',
                 )}

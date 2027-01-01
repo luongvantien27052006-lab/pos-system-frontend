@@ -157,7 +157,7 @@ export function CustomerApp({ tableNumber }: { tableNumber: string }) {
       </header>
 
       <div className="space-y-6 p-4">
-        {menu.categories.map((cat) => (
+        {menu.categories.filter((cat) => cat.products.length > 0).map((cat) => (
           <section key={cat.id} className="space-y-3">
             <h2 className="text-base font-bold">{cat.name}</h2>
             <div className="grid gap-3">

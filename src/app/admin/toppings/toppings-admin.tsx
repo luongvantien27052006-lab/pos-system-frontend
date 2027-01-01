@@ -67,8 +67,19 @@ export function ToppingsAdmin({
   useEffect(() => {
     (async () => {
       try {
-        const menu = await api.getMenu();
-        setCategories(menu.categories);
+        // Menu chỉ có món bán tại quầy -> ghép thêm món chỉ bán trên App.
+        const [menu, all] = await Promise.all([api.getMenu(), api.listProducts()]);
+        setCategories(
+          menu.categories.map((c) => ({
+            ...c,
+            products: [
+              ...c.products,
+              ...all
+                .filter((p) => p.categoryId === c.id && p.sellApp && !p.sellPos)
+                .map((p) => ({ ...p, options: [] })),
+            ],
+          })),
+        );
         await loadOptions();
       } catch {
         setToast({ type: 'error', message: 'Không tải được dữ liệu' });

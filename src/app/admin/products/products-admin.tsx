@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Coffee, ImagePlus, Loader2, Pencil, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Coffee, ImagePlus, Loader2, Pencil, Search, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { resolveImageUrl } from '@/lib/image';
 import { formatVnd } from '@/lib/format';
@@ -13,6 +13,7 @@ import { Toast, type ToastState } from '@/components/ui/toast';
 import { FruitsAdmin } from '../fruits/fruits-admin';
 import { ToppingsAdmin } from '../toppings/toppings-admin';
 import { CategoriesAdmin } from '../categories/categories-admin';
+import { ChannelToggles } from './channel-toggles';
 
 const inputClass =
   'w-full rounded-xl border bg-background px-3 py-2 outline-none transition focus:border-accent';
@@ -46,7 +47,10 @@ export function ProductsAdmin() {
   // Tìm + lọc danh sách món
   const [query, setQuery] = useState('');
   const [filterCat, setFilterCat] = useState<'all' | number>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'hidden'>('all');
+  const [filterStatus, setFilterStatus] = useState<
+    'all' | 'both' | 'posOnly' | 'appOnly' | 'off'
+  >('all');
+  const [savingIds, setSavingIds] = useState<Set<number>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Tải danh mục + danh sách món
@@ -159,27 +163,30 @@ export function ProductsAdmin() {
     }
   };
 
-  const restore = async (id: number) => {
+  const setChannels = async (p: AdminProduct, c: { pos?: boolean; app?: boolean }) => {
+    setSavingIds((prev) => new Set(prev).add(p.id));
     try {
-      await api.restoreProduct(id);
-      setProducts((prev) =>
-        prev.map((x) => (x.id === id ? { ...x, isActive: true } : x)),
-      );
-      setToast({ type: 'success', message: 'Đã mở bán lại' });
-    } catch {
-      setToast({ type: 'error', message: 'Không thể mở bán' });
-    }
-  };
-
-  const remove = async (id: number) => {
-    try {
-      await api.deleteProduct(id);
-      setProducts((prev) =>
-        prev.map((x) => (x.id === id ? { ...x, isActive: false } : x)),
-      );
-      setToast({ type: 'success', message: 'Đã ngừng bán' });
-    } catch {
-      setToast({ type: 'error', message: 'Không thể ngừng bán' });
+      const r = await api.setProductChannels(p.id, c);
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, ...r } : x)));
+      setToast({
+        type: 'success',
+        message: !r.sellPos && !r.sellApp
+          ? `${p.name}: đã ngừng bán ở cả hai nơi`
+          : r.sellPos && r.sellApp
+            ? `${p.name}: bán ở cả quầy và App`
+            : `${p.name}: chỉ bán ${r.sellPos ? 'tại quầy' : 'trên App'}`,
+      });
+    } catch (e) {
+      setToast({
+        type: 'error',
+        message: e instanceof ApiError ? e.message : `Chưa đổi được ${p.name}, thử lại`,
+      });
+    } finally {
+      setSavingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(p.id);
+        return next;
+      });
     }
   };
 
@@ -223,8 +230,10 @@ export function ProductsAdmin() {
     const q = fold(query.trim());
     return products.filter((p) => {
       if (filterCat !== 'all' && p.categoryId !== filterCat) return false;
-      if (filterStatus === 'active' && !p.isActive) return false;
-      if (filterStatus === 'hidden' && p.isActive) return false;
+      if (filterStatus !== 'all') {
+        const at = p.sellPos && p.sellApp ? 'both' : p.sellPos ? 'posOnly' : p.sellApp ? 'appOnly' : 'off';
+        if (at !== filterStatus) return false;
+      }
       if (!q) return true;
       return fold(p.name).includes(q) || (p.shortName ? fold(p.shortName).includes(q) : false);
     });
@@ -475,12 +484,14 @@ export function ProductsAdmin() {
                 ),
               )}
             </div>
-            <div className="flex gap-2 text-sm">
+            <div className="flex flex-wrap gap-2 text-sm">
               {(
                 [
                   ['all', 'Tất cả trạng thái'],
-                  ['active', 'Đang bán'],
-                  ['hidden', 'Đã ẩn'],
+                  ['both', 'Bán cả hai nơi'],
+                  ['posOnly', 'Chỉ tại quầy'],
+                  ['appOnly', 'Chỉ trên App'],
+                  ['off', 'Ngừng bán'],
                 ] as const
               ).map(([v, label]) => (
                 <button
@@ -511,7 +522,6 @@ export function ProductsAdmin() {
                   key={p.id}
                   className={cn(
                     'flex gap-3 rounded-xl border bg-card p-3',
-                    !p.isActive && 'opacity-50',
                   )}
                 >
                   {img ? (
@@ -519,7 +529,10 @@ export function ProductsAdmin() {
                     <img
                       src={img}
                       alt={p.name}
-                      className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                      className={cn(
+                        'h-16 w-16 shrink-0 rounded-lg object-cover',
+                        !p.sellPos && !p.sellApp && 'opacity-40 grayscale',
+                      )}
                     />
                   ) : (
                     <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -527,7 +540,7 @@ export function ProductsAdmin() {
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">{p.name}</div>
+                    <div className="line-clamp-2 font-semibold leading-snug">{p.name}</div>
                     <div className="text-xs text-muted-foreground">
                       {p.categoryName}
                     </div>
@@ -539,6 +552,15 @@ export function ProductsAdmin() {
                         </span>
                       )}
                     </div>
+                    <div className="mt-1">
+                      <ChannelToggles
+                        name={p.name}
+                        pos={p.sellPos}
+                        app={p.sellApp}
+                        busy={savingIds.has(p.id)}
+                        onChange={(c) => setChannels(p, c)}
+                      />
+                    </div>
                   </div>
                   <div className="flex flex-col gap-1">
                     <button
@@ -549,25 +571,6 @@ export function ProductsAdmin() {
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
-                    {p.isActive ? (
-                      <button
-                        type="button"
-                        aria-label="Ngừng bán"
-                        onClick={() => remove(p.id)}
-                        className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-warning-foreground"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label="Mở bán lại"
-                        onClick={() => restore(p.id)}
-                        className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-success"
-                      >
-                        <RotateCcw className="h-4 w-4" />
-                      </button>
-                    )}
                   </div>
                 </div>
               );

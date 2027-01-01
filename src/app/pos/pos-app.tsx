@@ -86,6 +86,14 @@ export function PosApp() {
     };
   }, []);
 
+  // Món vừa ẩn/hiện ở trang quản lý -> menu quầy tự cập nhật, không cần tải lại trang.
+  useEffect(() => {
+    const t = setInterval(() => {
+      api.getMenu().then(setMenu).catch(() => undefined);
+    }, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
   const setCart = useCallback(
     (fn: (prev: CartItem[]) => CartItem[]) =>
       setCarts((all) => ({ ...all, [cartId]: fn(all[cartId] ?? []) })),
