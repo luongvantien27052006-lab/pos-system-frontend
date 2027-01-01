@@ -1,21 +1,39 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Banknote, CheckCircle2, Gift, QrCode, Search, Star, Ticket, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Banknote,
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Gift,
+  Pencil,
+  QrCode,
+  Search,
+  Split,
+  Star,
+  Ticket,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { api } from '@/lib/api';
-import { useSocketEvent } from '@/lib/socket';
+import { newKey, orderName } from '@/lib/open-orders';
 import { type CartItem, cartTotal, toAddItems } from '@/lib/cart';
 import {
   type LoyaltyLookup,
-  type OrderPaidEvent,
+  type OpenOrder,
+  type OrderLine,
+  type OrderSession,
   type PosVoucher,
   type QrInfo,
-  SOCKET_EVENTS,
 } from '@/types';
 import { formatNumber, formatVnd } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { QuantityStepper } from '@/components/ui/quantity-stepper';
+import { HoldDialog } from './hold-dialog';
 import { QrDialog } from './qr-dialog';
+import { SplitDialog } from './split-dialog';
 
 type Phase = 'entry' | 'confirming_cash';
 
@@ -25,9 +43,10 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : 'Có lỗi xảy ra, thử lại';
 }
 
-/** Gộp số lượng theo món để gửi server tính khuyến mại / voucher. */
-function cartQty(cart: CartItem[]) {
+/** Gộp số lượng theo món (món đã lưu + món mới chọn) để tính khuyến mại / voucher. */
+function itemQty(cart: CartItem[], lines: OrderLine[]) {
   const qty = new Map<number, number>();
+  for (const l of lines) if (l.productId) qty.set(l.productId, (qty.get(l.productId) ?? 0) + l.quantity);
   for (const c of cart) qty.set(c.product.id, (qty.get(c.product.id) ?? 0) + c.quantity);
   return [...qty].map(([productId, quantity]) => ({ productId, quantity }));
 }
@@ -77,21 +96,117 @@ function DealRow({
   );
 }
 
+/** 1 dòng món ĐÃ LƯU trong đơn (có thể bớt ly / bỏ món khi khách đổi ý). */
+function SavedLine({
+  line,
+  editable,
+  onVoid,
+}: {
+  line: OrderLine;
+  editable: boolean;
+  onVoid: (quantity?: number) => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (q?: number) => {
+    setBusy(true);
+    await onVoid(q);
+    setBusy(false);
+    setAsking(false);
+  };
+  return (
+    <div>
+      <div className="flex gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">
+            {line.quantity} × {line.name}
+          </div>
+          {line.toppings.map((t) => (
+            <div key={t.id} className="text-xs text-muted-foreground">
+              + {t.name}
+            </div>
+          ))}
+          {line.note && <div className="text-xs italic text-muted-foreground">{line.note}</div>}
+          {!line.sent && <div className="text-xs font-medium text-accent">Chưa gửi pha chế</div>}
+        </div>
+        <span className="text-sm font-semibold tabular">{formatVnd(line.lineTotal)}</span>
+        {editable && (
+          <button
+            type="button"
+            aria-label={`Bỏ ${line.name}`}
+            aria-expanded={asking}
+            onClick={() => setAsking(!asking)}
+            className="-my-1 h-9 w-9 shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+      {asking && editable && (
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          {line.quantity > 1 && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => run(1)}>
+              Bỏ 1 ly
+            </Button>
+          )}
+          <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => run()}>
+            {line.quantity > 1 ? `Bỏ cả ${line.quantity} ly` : 'Bỏ món này'}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
+            Giữ lại
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Khung đơn bên phải. `session` = null: đơn mới (món còn nằm trên máy này);
+ * có `session`: đơn đang mở trên máy chủ, `cart` là phần khách gọi thêm.
+ * PosApp đặt `key` theo đơn nên mỗi lần đổi đơn khung này khởi tạo lại.
+ */
 export function OrderPanel({
   cart,
+  session,
+  openOrders,
+  initialPhone,
+  onPhone,
   onSetQty,
   onClear,
+  onSaved,
+  onSession,
+  onNew,
+  onClosed,
+  onSplit,
+  onNotice,
 }: {
   cart: CartItem[];
+  session: OrderSession | null;
+  openOrders: OpenOrder[];
+  initialPhone: string;
+  onPhone: (phone: string) => void;
   onSetQty: (key: string, qty: number) => void;
   onClear: () => void;
+  /** Các món này đã lưu lên máy chủ -> bỏ khỏi giỏ. */
+  onSaved: (items: CartItem[]) => void;
+  /** Máy chủ trả trạng thái mới của đơn (kể cả đơn vừa được tạo). */
+  onSession: (s: OrderSession) => void;
+  /** Cất đơn này, sang đơn mới. */
+  onNew: () => void;
+  /** Đơn đã đóng (trả tiền xong / huỷ). */
+  onClosed: (s: OrderSession) => void;
+  onSplit: (r: { source: OrderSession; target: OrderSession }) => void;
+  onNotice: (message: string) => void;
 }) {
-  const subtotal = cartTotal(cart);
-  const [phase, setPhase] = useState<Phase>('entry');
+  const savedLines = session?.lines ?? [];
+  const savedSubtotal = session ? (session.subtotal ?? session.total) : 0;
+  const subtotal = savedSubtotal + cartTotal(cart);
+  const phase: Phase = session?.status === 'PENDING_CASH' ? 'confirming_cash' : 'entry';
   // --- Khách tích điểm (liên thông App) ---
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(session?.loyalty?.customerPhone ?? initialPhone);
   const [member, setMember] = useState<LoyaltyLookup | null>(null);
-  const [usePts, setUsePts] = useState(0);
+  const [usePts, setUsePts] = useState(session?.loyalty?.pointsUsed ?? 0);
   const [lookingUp, setLookingUp] = useState(false);
   // Khuyến mại (Mua 1 tặng 1 / Cốc thứ 2 9K): chỉ khách là thành viên App.
   const [promo, setPromo] = useState<{ label: string; discount: number; cups: number } | null>(null);
@@ -101,11 +216,12 @@ export function OrderPanel({
   const [extraCode, setExtraCode] = useState(''); // mã khách đọc (đã tra)
   const [codeInput, setCodeInput] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
-  const [pick, setPick] = useState<string | null>(null);
+  const [pick, setPick] = useState<string | null>(session?.loyalty?.voucherId ?? null);
   const [promoHint, setPromoHint] = useState<string | null>(null);
-  const cartSig = cart.map((c) => `${c.product.id}x${c.quantity}`).join(',');
+  const qtyList = itemQty(cart, savedLines);
+  const cartSig = qtyList.map((c) => `${c.productId}x${c.quantity}`).join(',');
   useEffect(() => {
-    if (!member?.registered || !cart.length) {
+    if (!member?.registered || !qtyList.length) {
       setPromo(null);
       setPromoHint(null);
       setVouchers([]);
@@ -113,7 +229,7 @@ export function OrderPanel({
     }
     let alive = true;
     const t = setTimeout(() => {
-      const items = cartQty(cart);
+      const items = qtyList;
       api
         .promoPreview(items, subtotal)
         .then((r) => {
@@ -151,11 +267,16 @@ export function OrderPanel({
   const discount = member ? pts * member.pointValue : 0;
   const total = Math.max(0, afterPromo - discount);
   const earnPreview = member ? Math.floor(total / member.pointsRate) : 0;
-  const [sessionId, setSessionId] = useState<number | null>(null);
+  const received = session?.received ?? 0;
+  const due = Math.max(0, total - received);
   const [given, setGiven] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState<QrInfo | null>(null);
+  const [holding, setHolding] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [splitting, setSplitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const resetVoucher = useCallback(() => {
     setVouchers([]);
@@ -164,39 +285,40 @@ export function OrderPanel({
     setPick(null);
   }, []);
 
-  const reset = useCallback(() => {
-    setPhase('entry');
-    setSessionId(null);
-    setGiven('');
-    setQr(null);
-    setError(null);
-    setPhone('');
-    setMember(null);
-    setUsePts(0);
-    resetVoucher();
-    onClear();
-  }, [onClear, resetVoucher]);
+  const load = useCallback(
+    async (raw: string, keepPicks: boolean) => {
+      if (!raw.trim()) return;
+      setLookingUp(true);
+      setError(null);
+      try {
+        const m = await api.lookupLoyalty(raw, subtotal);
+        setMember(m);
+        onPhone(raw);
+        if (!keepPicks) {
+          setUsePts(0);
+          resetVoucher();
+        }
+      } catch (e) {
+        setMember(null);
+        setError(errMsg(e));
+      } finally {
+        setLookingUp(false);
+      }
+    },
+    [onPhone, resetVoucher, subtotal],
+  );
+  const lookup = () => load(phone, false);
 
-  const lookup = async () => {
-    if (!phone.trim()) return;
-    setLookingUp(true);
-    setError(null);
-    try {
-      const m = await api.lookupLoyalty(phone, subtotal);
-      setMember(m);
-      setUsePts(0);
-      resetVoucher();
-    } catch (e) {
-      setMember(null);
-      setError(errMsg(e));
-    } finally {
-      setLookingUp(false);
-    }
-  };
+  // Mở lại đơn đã gắn khách -> nạp lại điểm + ưu đãi đang chọn.
+  useEffect(() => {
+    if (phone.trim()) void load(phone, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const clearMember = () => {
     setMember(null);
     setPhone('');
+    onPhone('');
     setUsePts(0);
     resetVoucher();
   };
@@ -208,7 +330,7 @@ export function OrderPanel({
     setCodeBusy(true);
     setError(null);
     try {
-      const r = await api.voucherOptions(member.phone, cartQty(cart), subtotal, code);
+      const r = await api.voucherOptions(member.phone, qtyList, subtotal, code);
       setVouchers(mergeVouchers(r));
       setExtraCode(code);
       setCodeInput('');
@@ -221,33 +343,38 @@ export function OrderPanel({
     }
   };
 
-  // Tiền về (xác nhận tiền mặt hoặc webhook CK) cho đơn này -> reset panel
-  const onPaid = useCallback(
-    (e: OrderPaidEvent) => {
-      if (sessionId && e.sessionId === sessionId) reset();
-    },
-    [sessionId, reset],
-  );
-  useSocketEvent<OrderPaidEvent>(SOCKET_EVENTS.ORDER_PAID, onPaid);
+  // 1 lần bấm = 1 mã. Mạng chập chờn phải bấm lại thì vẫn dùng mã cũ, nên máy chủ
+  // không tạo đơn / thêm món 2 lần. Giỏ đổi -> mã mới.
+  const keyRef = useRef<{ sig: string; key: string } | null>(null);
 
-  const createAndAddItems = async (): Promise<number> => {
-    const s = await api.createCounterSession();
-    await api.addItems(s.id, toAddItems(cart));
-    // Gắn SĐT khách để tích/tiêu điểm (trừ điểm khi thanh toán xong).
-    if (member) {
-      await api.setSessionCustomer(s.id, member.phone, pts, voucher?.id);
+  /** Lưu món mới vào đơn trên máy chủ + gắn khách tích điểm. Trả đơn mới nhất. */
+  const save = async (opts: { sendKitchen: boolean; label?: string }): Promise<OrderSession> => {
+    let s = session;
+    if (cart.length) {
+      const sig = `${session?.id ?? 'new'}|${cart.map((c) => `${c.key}x${c.quantity}`).join(';')}`;
+      if (keyRef.current?.sig !== sig) keyRef.current = { sig, key: newKey() };
+      const body = { items: toAddItems(cart), sendKitchen: opts.sendKitchen, clientKey: keyRef.current.key };
+      s = session
+        ? await api.addOpenItems(session.id, body)
+        : await api.createOpenOrder({ ...body, label: opts.label || undefined });
+      keyRef.current = null;
+      onSaved(cart);
+      onSession(s);
     }
-    setSessionId(s.id);
-    return s.id;
+    if (!s) throw new Error('Đơn chưa có món');
+    // SĐT khách để tích/tiêu điểm (chỉ trừ điểm khi thanh toán xong).
+    if (member || s.loyalty?.customerPhone) {
+      s = await api.setSessionCustomer(s.id, member?.phone ?? null, member ? pts : 0, voucher?.id);
+      onSession(s);
+    }
+    return s;
   };
 
-  const startCash = async () => {
+  const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      const id = await createAndAddItems();
-      await api.payCash(id); // -> PENDING_CASH (chưa in)
-      setPhase('confirming_cash');
+      await fn();
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -255,59 +382,154 @@ export function OrderPanel({
     }
   };
 
-  const confirmCash = async () => {
-    if (!sessionId) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.confirmCash(sessionId); // -> PAID + in 2 liên
-      reset();
-    } catch (e) {
-      setError(errMsg(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Gửi pha chế, khách trả tiền sau.
+  const hold = (label: string) =>
+    act(async () => {
+      const s = await save({ sendKitchen: true, label });
+      setHolding(false);
+      onNotice(`Đã lưu ${orderName(s)} và gửi pha chế`);
+      onNew();
+    });
 
-  const startTransfer = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const id = await createAndAddItems();
-      const info = await api.createQr(id);
-      setQr(info); // chờ webhook -> onPaid -> reset
-    } catch (e) {
-      setError(errMsg(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const addMore = () =>
+    act(async () => {
+      const s = await save({ sendKitchen: true });
+      onNotice(`Đã thêm món vào ${orderName(s)} và gửi pha chế`);
+    });
+
+  const sendKitchen = () =>
+    act(async () => {
+      if (session) onSession(await api.sendOpenKitchen(session.id));
+    });
+
+  const startCash = () =>
+    act(async () => {
+      const s = await save({ sendKitchen: false });
+      onSession(await api.payCash(s.id)); // -> chờ thu tiền
+    });
+
+  const confirmCash = () =>
+    act(async () => {
+      if (session) onClosed(await api.confirmCash(session.id)); // -> PAID + in bill
+    });
+
+  const back = () =>
+    act(async () => {
+      if (session) onSession(await api.reopenOrder(session.id));
+    });
+
+  const startTransfer = () =>
+    act(async () => {
+      const s = await save({ sendKitchen: false });
+      setQr(await api.createQr(s.id)); // chờ webhook -> PosApp đóng đơn
+      onSession(await api.getSession(s.id));
+    });
+
+  const cancelOrder = () =>
+    act(async () => {
+      if (!session) return;
+      await api.cancelOpenOrder(session.id);
+      onNotice(`Đã huỷ ${orderName(session)}`);
+      onClosed({ ...session, status: 'CANCELLED' });
+    });
+
+  const voidLine = (id: number) => (quantity?: number) =>
+    act(async () => {
+      const s = await api.voidOpenItem(id, quantity);
+      if (s.lines.length || cart.length) onSession(s);
+      else {
+        // Bỏ hết món = huỷ đơn.
+        await api.cancelOpenOrder(s.id);
+        onClosed({ ...s, status: 'CANCELLED' });
+      }
+    });
 
   const givenNum = Number(given.replace(/\D/g, '')) || 0;
-  const change = givenNum - total;
-  const empty = cart.length === 0;
+  const change = givenNum - due;
+  // Vừa chọn thêm món -> cuộn tới món đó.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (cart.length) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [cart.length]);
+  const empty = cart.length === 0 && savedLines.length === 0;
+  const unsent = savedLines.some((l) => !l.sent);
+  const savedCups = savedLines.reduce((n, l) => n + l.quantity, 0);
+  const others = openOrders.filter((o) => o.id !== session?.id && o.status === 'UNPAID');
+  const canSplit = !!session && phase === 'entry' && !cart.length && (savedCups > 1 || others.length > 0);
 
   return (
     <div className="flex min-h-0 flex-col border-l bg-card/40">
-      <div className="flex items-center justify-between border-b p-4">
-        <h2 className="text-lg font-bold">Đơn hiện tại</h2>
-        {!empty && phase === 'entry' && (
+      <div className="flex min-h-[57px] items-center justify-between gap-2 border-b px-4 py-2">
+        {session ? (
           <button
             type="button"
-            onClick={onClear}
-            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            onClick={() => setRenaming(true)}
+            title="Đổi tên đơn"
+            className="flex min-w-0 items-center gap-1.5 text-left"
           >
-            <Trash2 className="h-4 w-4" /> Xoá hết
+            <h2 className="truncate text-lg font-bold">{orderName(session)}</h2>
+            <Pencil className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           </button>
+        ) : (
+          <h2 className="text-lg font-bold">Đơn mới</h2>
+        )}
+        {session && phase === 'entry' ? (
+          <div className="flex shrink-0 gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canSplit || busy}
+              title={cart.length ? 'Hãy thêm món mới vào đơn trước khi tách' : undefined}
+              onClick={() => setSplitting(true)}
+            >
+              <Split className="h-4 w-4" /> Tách đơn
+            </Button>
+            <Button size="sm" variant="ghost" aria-label="Huỷ đơn" title="Huỷ đơn" disabled={busy} onClick={() => setCancelling(true)}>
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : (
+          !session &&
+          !empty && (
+            <button
+              type="button"
+              onClick={onClear}
+              className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <Trash2 className="h-4 w-4" /> Xoá hết
+            </button>
+          )
         )}
       </div>
 
+      {cancelling && session && (
+        <div className="space-y-2 border-b bg-destructive/10 p-4 text-sm">
+          <p className="font-medium">
+            Huỷ {orderName(session)} ({formatVnd(session.total)})? Đơn sẽ không được tính vào doanh thu.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => setCancelling(false)}>
+              Giữ lại
+            </Button>
+            <Button size="sm" className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={busy} onClick={cancelOrder}>
+              Huỷ đơn
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Danh sách món */}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <div ref={listRef} className="min-h-[5.5rem] flex-1 space-y-3 overflow-y-auto p-4">
         {empty && (
           <p className="py-10 text-center text-muted-foreground">
             Chọn món từ menu bên trái.
           </p>
+        )}
+        {savedLines.map((l) => (
+          <SavedLine key={l.id} line={l} editable={phase === 'entry' && !busy} onVoid={voidLine(l.id)} />
+        ))}
+        {session && cart.length > 0 && (
+          <p className="border-t pt-3 text-sm font-semibold text-accent">Gọi thêm</p>
         )}
         {cart.map((c) => (
           <div key={c.key} className="flex gap-3">
@@ -346,7 +568,8 @@ export function OrderPanel({
       </div>
 
       {/* Tổng + tính tiền thối + hành động */}
-      <div className="space-y-3 border-t p-4">
+      {/* Khách + ưu đãi: cuộn riêng để tổng tiền và nút thanh toán luôn nằm trên màn hình */}
+      <div className={`max-h-[38%] min-h-[4.5rem] space-y-3 overflow-y-auto border-t px-4 pt-3 ${phase !== 'entry' && !member ? 'hidden' : ''}`}>
         {/* Khách tích điểm */}
         <div className="rounded-xl border bg-card p-3">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
@@ -523,6 +746,9 @@ export function OrderPanel({
             )}
           </div>
         )}
+      </div>
+
+      <div className="shrink-0 space-y-2.5 px-4 py-3">
         <div className="flex items-center justify-between">
           <span className="text-base font-semibold">Tổng cộng</span>
           <span className="text-2xl font-extrabold tabular text-accent">
@@ -530,7 +756,21 @@ export function OrderPanel({
           </span>
         </div>
 
-        {/* Bộ tính tiền thối */}
+        {received > 0 && (
+          <div className="space-y-1 rounded-xl bg-info/10 p-3 text-sm">
+            <div className="flex justify-between">
+              <span>Đã nhận chuyển khoản</span>
+              <span className="font-semibold tabular">{formatVnd(received)}</span>
+            </div>
+            <div className="flex justify-between font-semibold">
+              <span>Còn phải thu</span>
+              <span className="tabular">{formatVnd(due)}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Bộ tính tiền thối: hiện khi đang thu tiền mặt */}
+        {phase === 'confirming_cash' && (
         <div className="rounded-xl bg-muted/60 p-3">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-muted-foreground">
@@ -557,7 +797,7 @@ export function OrderPanel({
             ))}
             <button
               type="button"
-              onClick={() => setGiven(String(total))}
+              onClick={() => setGiven(String(due))}
               className="rounded-lg border bg-card px-3 py-1 text-sm font-medium hover:bg-muted"
             >
               Đủ tiền
@@ -578,6 +818,7 @@ export function OrderPanel({
             </div>
           )}
         </div>
+        )}
 
         {error && (
           <p className="rounded-lg bg-warning/15 px-3 py-2 text-sm text-warning-foreground">
@@ -585,11 +826,21 @@ export function OrderPanel({
           </p>
         )}
 
+        {phase === 'entry' && !session && (
+          <Button size="lg" variant="outline" className="h-12 w-full text-base" disabled={empty || busy} onClick={() => setHolding(true)}>
+            <Clock className="h-5 w-5" /> Lưu đơn, khách trả sau
+          </Button>
+        )}
+        {phase === 'entry' && session && (cart.length > 0 || unsent) && (
+          <Button size="lg" variant="primary" className="h-12 w-full text-base" disabled={busy} onClick={cart.length ? addMore : sendKitchen}>
+            <ChefHat className="h-5 w-5" /> {cart.length ? 'Thêm vào đơn, gửi pha chế' : 'Gửi pha chế, trả sau'}
+          </Button>
+        )}
         {phase === 'entry' ? (
           <div className="grid grid-cols-2 gap-3">
             <Button
               size="lg"
-              variant="outline"
+              className="whitespace-nowrap px-3 text-base" variant="outline"
               disabled={empty || busy}
               onClick={startCash}
             >
@@ -597,7 +848,7 @@ export function OrderPanel({
             </Button>
             <Button
               size="lg"
-              variant="accent"
+              className="whitespace-nowrap px-3 text-base" variant="accent"
               disabled={empty || busy}
               onClick={startTransfer}
             >
@@ -605,19 +856,68 @@ export function OrderPanel({
             </Button>
           </div>
         ) : (
-          <Button
-            size="lg"
-            variant="success"
-            className="w-full"
-            disabled={busy}
-            onClick={confirmCash}
-          >
-            <CheckCircle2 className="h-5 w-5" /> Xác nhận đã nhận tiền
-          </Button>
+          <div className="space-y-2">
+            <Button
+              size="lg"
+              variant="success"
+              className="w-full"
+              disabled={busy}
+              onClick={confirmCash}
+            >
+              <CheckCircle2 className="h-5 w-5" /> Xác nhận đã nhận tiền
+            </Button>
+            <Button variant="ghost" className="w-full" disabled={busy} onClick={back}>
+              <Undo2 className="h-4 w-4" /> Quay lại sửa đơn
+            </Button>
+          </div>
         )}
       </div>
 
-      {qr && <QrDialog qr={qr} onClose={reset} />}
+      {qr && session && (
+        <QrDialog
+          qr={qr}
+          onClose={() => setQr(null)}
+          onNext={onNew}
+          onConfirmPaid={async () => onClosed(await api.confirmOpenTransfer(session.id))}
+        />
+      )}
+      {holding && (
+        <HoldDialog
+          title="Lưu đơn, khách trả sau"
+          hint="Món được gửi pha chế ngay. Đặt tên để dễ tìm lại khi khách gọi thêm hoặc trả tiền."
+          confirmText="Lưu và gửi pha chế"
+          busy={busy}
+          onClose={() => setHolding(false)}
+          onConfirm={hold}
+        />
+      )}
+      {renaming && session && (
+        <HoldDialog
+          title="Đổi tên đơn"
+          hint="Tên này hiện trên thanh đơn đang mở và phiếu pha chế."
+          initial={session.label ?? ''}
+          confirmText="Lưu tên"
+          busy={busy}
+          onClose={() => setRenaming(false)}
+          onConfirm={(label) =>
+            act(async () => {
+              onSession(await api.setOpenLabel(session.id, label));
+              setRenaming(false);
+            })
+          }
+        />
+      )}
+      {splitting && session && (
+        <SplitDialog
+          session={session}
+          others={others}
+          onClose={() => setSplitting(false)}
+          onDone={(r) => {
+            setSplitting(false);
+            onSplit(r);
+          }}
+        />
+      )}
     </div>
   );
 }

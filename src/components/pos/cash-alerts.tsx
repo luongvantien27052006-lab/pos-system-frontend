@@ -56,6 +56,12 @@ export function CashAlerts({ initial }: { initial: PendingCashAlert[] }) {
     onPending,
   );
 
+  // Đơn đổi (thu ngân bấm "Quay lại", sửa món, huỷ...) -> lấy lại danh sách thật.
+  const onUpdated = useCallback(() => {
+    api.getPendingCash().then(setAlerts).catch(() => undefined);
+  }, []);
+  useSocketEvent<unknown>(SOCKET_EVENTS.ORDER_UPDATED, onUpdated);
+
   // Đã thu tiền (tiền mặt hoặc webhook CK) -> gỡ cảnh báo + đóng QR nếu trùng
   const onPaid = useCallback((e: OrderPaidEvent) => {
     setAlerts((prev) => prev.filter((a) => a.sessionId !== e.sessionId));

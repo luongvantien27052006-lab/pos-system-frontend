@@ -66,6 +66,8 @@ export interface OrderLine {
   note: string | null;
   toppings: Topping[];
   lineTotal: number;
+  /** Đã gửi pha chế. */
+  sent?: boolean;
 }
 export interface OrderSession {
   id: number;
@@ -80,7 +82,29 @@ export interface OrderSession {
   subtotal?: number;
   /** Số khách phải trả (đã trừ phần giảm bằng điểm). */
   total: number;
+  /** Tiền chuyển khoản đã nhận (khách trả từng phần). */
+  received?: number;
+  /** Tên gợi nhớ: "Bàn 4", "Chị Lan"... */
+  label?: string | null;
+  qrPrinted?: boolean;
   loyalty?: SessionLoyalty;
+  createdAt: string;
+}
+
+/** 1 đơn chưa trả tiền trên thanh "Đơn đang mở". */
+export interface OpenOrder {
+  id: number;
+  orderCode: string;
+  label: string | null;
+  tableNumber: string | null;
+  channel: OrderChannel;
+  status: OrderStatus;
+  total: number;
+  received: number;
+  itemCount: number;
+  unsentCount: number;
+  qrPrinted: boolean;
+  summary: string;
   createdAt: string;
 }
 
@@ -309,6 +333,10 @@ export interface OrderPaidEvent {
   sessionId: number;
   tableNumber: string | null;
   paymentMethod: PaymentMethod;
+  orderCode?: string;
+  label?: string | null;
+  amount?: number;
+  overpaid?: number;
 }
 
 export interface AppOrderIncomingEvent {

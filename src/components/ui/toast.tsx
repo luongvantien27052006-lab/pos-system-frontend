@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 
-export type ToastState = { type: 'success' | 'error'; message: string } | null;
+export type ToastState = { type: 'success' | 'error'; message: string; ms?: number } | null;
 
 export function Toast({
   toast,
@@ -14,7 +14,7 @@ export function Toast({
 }) {
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(onClose, 3500);
+    const t = setTimeout(onClose, toast.ms ?? 3500);
     return () => clearTimeout(t);
   }, [toast, onClose]);
 

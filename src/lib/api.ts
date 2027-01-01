@@ -16,6 +16,7 @@ import type {
   AdminTable,
   AppOrder,
   Menu,
+  OpenOrder,
   OrderSession,
   PendingCashAlert,
   PrepStatus,
@@ -224,6 +225,47 @@ export const api = {
     request<OrderSession>(`/orders/items/${itemId}/void`, { method: 'POST' }),
 
   getPendingCash: () => request<PendingCashAlert[]>('/orders/pending-cash'),
+
+  // --- Nhiều đơn mở tại quầy (chỉ nhân viên) ---
+  listOpenOrders: () => request<OpenOrder[]>('/open-orders'),
+  createOpenOrder: (body: {
+    items: AddItemInput[];
+    label?: string;
+    sendKitchen?: boolean;
+    clientKey: string;
+  }) => request<OrderSession>('/open-orders', { method: 'POST', body }),
+  addOpenItems: (
+    id: number,
+    body: { items: AddItemInput[]; sendKitchen?: boolean; clientKey: string },
+  ) => request<OrderSession>(`/open-orders/${id}/items`, { method: 'POST', body }),
+  setOpenLabel: (id: number, label: string) =>
+    request<OrderSession>(`/open-orders/${id}/label`, { method: 'POST', body: { label } }),
+  sendOpenKitchen: (id: number) =>
+    request<OrderSession>(`/open-orders/${id}/kitchen`, { method: 'POST' }),
+  voidOpenItem: (itemId: number, quantity?: number) =>
+    request<OrderSession>(`/open-orders/items/${itemId}/void`, {
+      method: 'POST',
+      body: quantity ? { quantity } : {},
+    }),
+  splitOpenOrder: (
+    id: number,
+    body: {
+      lines: { itemId: number; quantity: number }[];
+      targetSessionId?: number;
+      label?: string;
+      clientKey: string;
+    },
+  ) =>
+    request<{ source: OrderSession; target: OrderSession }>(`/open-orders/${id}/split`, {
+      method: 'POST',
+      body,
+    }),
+  reopenOrder: (id: number) =>
+    request<OrderSession>(`/open-orders/${id}/reopen`, { method: 'POST' }),
+  cancelOpenOrder: (id: number) =>
+    request<{ ok: true }>(`/open-orders/${id}/cancel`, { method: 'POST' }),
+  confirmOpenTransfer: (id: number) =>
+    request<OrderSession>(`/open-orders/${id}/confirm-transfer`, { method: 'POST' }),
 
   // --- Đơn online từ App F&B ---
   getActiveAppOrders: () => request<AppOrder[]>('/app-orders/active'),

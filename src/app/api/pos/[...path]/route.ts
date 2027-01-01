@@ -45,6 +45,7 @@ const ADMIN_PREFIXES = [
   'print',
   'refunds',
   'tables/admin',
+  'open-orders', // nhiều đơn mở tại quầy, tách đơn: chỉ nhân viên
   'loyalty', // tra điểm theo SĐT: chỉ nhân viên
 ];
 
