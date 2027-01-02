@@ -350,7 +350,16 @@ export const api = {
       stuckCount: number;
       lastPrintedAt: string | null;
       agentAlive: boolean;
+      stuckStamps?: number;
+      oldestAt?: string | null;
+      agentSeenAt?: string | null;
+      agentRejectedAt?: string | null;
     }>('/print/health'),
+  /** Gửi lại các lệnh in đang kẹt. */
+  retryPrint: () =>
+    request<{ retried: number; at: string }>('/print-queue/retry', { method: 'POST' }),
+  /** Không in các lệnh đang kẹt nữa. */
+  skipPrint: () => request<{ skipped: number }>('/print-queue/skip', { method: 'POST' }),
 
   reprintBill: (sessionId: number) =>
     request<{ ok: boolean }>(`/orders/${sessionId}/reprint`, { method: 'POST' }),

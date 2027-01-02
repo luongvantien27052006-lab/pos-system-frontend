@@ -43,6 +43,7 @@ const ADMIN_PREFIXES = [
   'reviews',
   'app-orders',
   'print',
+  'print-queue', // in lại / bỏ qua lệnh in đang kẹt
   'refunds',
   'tables/admin',
   'open-orders', // nhiều đơn mở tại quầy, tách đơn: chỉ nhân viên
